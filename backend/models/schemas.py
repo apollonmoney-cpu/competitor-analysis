@@ -2,7 +2,7 @@
 Pydantic схемы для API
 """
 from datetime import datetime
-from typing import Optional, List
+from typing import Optional, List, Dict
 from pydantic import BaseModel, Field
 
 
@@ -11,11 +11,15 @@ from pydantic import BaseModel, Field
 class TextAnalysisRequest(BaseModel):
     """Запрос на анализ текста"""
     text: str = Field(..., min_length=10, description="Текст для анализа")
+    provider: Optional[str] = Field(None, description="AI провайдер: proxyapi или openrouter")
+    model: Optional[str] = Field(None, description="Модель для анализа")
 
 
 class ParseDemoRequest(BaseModel):
     """Запрос на парсинг URL"""
     url: str = Field(..., description="URL для парсинга")
+    provider: Optional[str] = Field(None, description="AI провайдер: proxyapi или openrouter")
+    model: Optional[str] = Field(None, description="Модель для анализа")
 
 
 # === Ответы ===
@@ -84,4 +88,31 @@ class HistoryResponse(BaseModel):
     """Ответ со списком истории"""
     items: List[HistoryItem]
     total: int
+
+
+# === Конфигурация AI ===
+
+class ModelInfo(BaseModel):
+    """Информация о модели"""
+    id: str
+    name: str
+    type: str  # "text" или "vision"
+    provider: str  # "proxyapi" или "openrouter"
+    is_free: bool = False
+
+
+class ProviderInfo(BaseModel):
+    """Информация о провайдере"""
+    id: str
+    name: str
+    configured: bool  # Настроен ли API ключ
+    models: List[ModelInfo]
+
+
+class AvailableModelsResponse(BaseModel):
+    """Ответ со списком доступных моделей"""
+    providers: List[ProviderInfo]
+    current_provider: str
+    current_text_model: str
+    current_vision_model: str
 

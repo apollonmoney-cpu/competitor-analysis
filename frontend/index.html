@@ -75,6 +75,42 @@
             </header>
 
             <div class="content">
+                <!-- AI Provider & Model Selection -->
+                <section class="ai-config" id="ai-config">
+                    <div class="ai-config-header">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M12 2a10 10 0 1 0 10 10H12V2z"/>
+                            <path d="M20.66 8A10 10 0 0 0 14 2v6.66Z"/>
+                        </svg>
+                        <h3>Настройки AI</h3>
+                    </div>
+                    <div class="ai-config-form">
+                        <div class="ai-field">
+                            <label for="provider-select">Провайдер</label>
+                            <select id="provider-select" class="ai-select">
+                                <option value="proxyapi">ProxyAPI (Россия)</option>
+                                <option value="openrouter">OpenRouter (Бесплатно)</option>
+                            </select>
+                        </div>
+                        <div class="ai-field">
+                            <label for="model-select">Модель (текст)</label>
+                            <select id="model-select" class="ai-select">
+                                <option value="">Загрузка...</option>
+                            </select>
+                        </div>
+                        <div class="ai-field">
+                            <label for="vision-model-select">Модель (изображения)</label>
+                            <select id="vision-model-select" class="ai-select">
+                                <option value="">Загрузка...</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="provider-status" id="provider-status">
+                        <span class="dot"></span>
+                        <span>Загрузка конфигурации...</span>
+                    </div>
+                </section>
+
                 <!-- Text Analysis Tab -->
                 <section class="tab-content active" id="text-tab">
                     <div class="card">

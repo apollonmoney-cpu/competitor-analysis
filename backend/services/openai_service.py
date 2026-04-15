@@ -65,13 +65,14 @@ class OpenAIService:
             logger.debug(f"Проблемный контент: {content[:200]}...")
             return {}
     
-    async def analyze_text(self, text: str) -> CompetitorAnalysis:
+    async def analyze_text(self, text: str, model: Optional[str] = None) -> CompetitorAnalysis:
         """Анализ текста конкурента"""
+        active_model = model or self.model
         logger.info("=" * 50)
         logger.info("📝 АНАЛИЗ ТЕКСТА КОНКУРЕНТА")
         logger.info(f"  Длина текста: {len(text)} символов")
         logger.info(f"  Превью: {text[:100]}...")
-        logger.info(f"  Модель: {self.model}")
+        logger.info(f"  Модель: {active_model}")
         
         system_prompt = """Ты — эксперт по конкурентному анализу. Проанализируй предоставленный текст конкурента и верни структурированный JSON-ответ.
 
@@ -94,7 +95,7 @@ class OpenAIService:
         
         try:
             response = self.client.chat.completions.create(
-                model=self.model,
+                model=active_model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": f"Проанализируй текст конкурента:\n\n{text}"}
@@ -131,13 +132,14 @@ class OpenAIService:
             logger.error("=" * 50)
             raise
     
-    async def analyze_image(self, image_base64: str, mime_type: str = "image/jpeg") -> ImageAnalysis:
+    async def analyze_image(self, image_base64: str, mime_type: str = "image/jpeg", model: Optional[str] = None) -> ImageAnalysis:
         """Анализ изображения (баннер, сайт, упаковка)"""
+        active_model = model or self.vision_model
         logger.info("=" * 50)
         logger.info("🖼️ АНАЛИЗ ИЗОБРАЖЕНИЯ")
         logger.info(f"  Размер base64: {len(image_base64)} символов")
         logger.info(f"  MIME тип: {mime_type}")
-        logger.info(f"  Модель: {self.vision_model}")
+        logger.info(f"  Модель: {active_model}")
         
         system_prompt = """Ты — эксперт по визуальному маркетингу и дизайну. Проанализируй изображение конкурента (баннер, сайт, упаковка товара и т.д.) и верни структурированный JSON-ответ.
 
@@ -158,10 +160,10 @@ class OpenAIService:
 
         start_time = time.time()
         logger.info("  Отправка запроса к Vision API...")
-        
+
         try:
             response = self.client.chat.completions.create(
-                model=self.vision_model,
+                model=active_model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {
@@ -213,17 +215,18 @@ class OpenAIService:
             raise
     
     async def analyze_parsed_content(
-        self, 
-        title: Optional[str], 
-        h1: Optional[str], 
-        paragraph: Optional[str]
+        self,
+        title: Optional[str],
+        h1: Optional[str],
+        paragraph: Optional[str],
+        model: Optional[str] = None
     ) -> CompetitorAnalysis:
         """Анализ распарсенного контента сайта"""
         logger.info("📄 Анализ распарсенного контента")
         logger.info(f"  Title: {title[:50] if title else 'N/A'}...")
         logger.info(f"  H1: {h1[:50] if h1 else 'N/A'}...")
         logger.info(f"  Абзац: {paragraph[:50] if paragraph else 'N/A'}...")
-        
+
         content_parts = []
         if title:
             content_parts.append(f"Заголовок страницы (title): {title}")
@@ -231,16 +234,16 @@ class OpenAIService:
             content_parts.append(f"Главный заголовок (H1): {h1}")
         if paragraph:
             content_parts.append(f"Первый абзац: {paragraph}")
-        
+
         combined_text = "\n\n".join(content_parts)
-        
+
         if not combined_text.strip():
             logger.warning("  ⚠ Контент пустой, возвращаем пустой анализ")
             return CompetitorAnalysis(
                 summary="Не удалось извлечь контент для анализа"
             )
-        
-        return await self.analyze_text(combined_text)
+
+        return await self.analyze_text(combined_text, model=model)
     
     async def analyze_website_screenshot(
         self,
@@ -248,16 +251,18 @@ class OpenAIService:
         url: str,
         title: Optional[str] = None,
         h1: Optional[str] = None,
-        first_paragraph: Optional[str] = None
+        first_paragraph: Optional[str] = None,
+        model: Optional[str] = None
     ) -> CompetitorAnalysis:
         """Комплексный анализ сайта конкурента по скриншоту"""
+        active_model = model or self.vision_model
         logger.info("=" * 50)
         logger.info("🌐 КОМПЛЕКСНЫЙ АНАЛИЗ САЙТА")
         logger.info(f"  URL: {url}")
         logger.info(f"  Title: {title[:50] if title else 'N/A'}...")
         logger.info(f"  H1: {h1[:50] if h1 else 'N/A'}...")
         logger.info(f"  Размер скриншота: {len(screenshot_base64)} символов base64")
-        logger.info(f"  Модель: {self.vision_model}")
+        logger.info(f"  Модель: {active_model}")
         
         # Формируем контекст из извлечённых данных
         context_parts = [f"URL сайта: {url}"]
@@ -298,10 +303,10 @@ class OpenAIService:
 
         start_time = time.time()
         logger.info("  Отправка скриншота в Vision API...")
-        
+
         try:
             response = self.client.chat.completions.create(
-                model=self.vision_model,
+                model=active_model,
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {

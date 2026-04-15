@@ -7,7 +7,16 @@
 const state = {
     currentTab: 'text',
     selectedImage: null,
-    isLoading: false
+    isLoading: false,
+    aiConfig: {
+        provider: 'proxyapi',
+        textModel: '',
+        visionModel: '',
+        availableModels: {
+            proxyapi: { text: [], vision: [] },
+            openrouter: { text: [], vision: [] }
+        }
+    }
 };
 
 // === DOM Elements ===
@@ -15,11 +24,17 @@ const elements = {
     // Navigation
     navButtons: document.querySelectorAll('.nav-btn'),
     tabContents: document.querySelectorAll('.tab-content'),
-    
+
+    // AI Config
+    providerSelect: document.getElementById('provider-select'),
+    modelSelect: document.getElementById('model-select'),
+    visionModelSelect: document.getElementById('vision-model-select'),
+    providerStatus: document.getElementById('provider-status'),
+
     // Text analysis
     competitorText: document.getElementById('competitor-text'),
     analyzeTextBtn: document.getElementById('analyze-text-btn'),
-    
+
     // Image analysis
     uploadZone: document.getElementById('upload-zone'),
     imageInput: document.getElementById('image-input'),
@@ -27,20 +42,20 @@ const elements = {
     imagePreview: document.getElementById('image-preview'),
     removeImageBtn: document.getElementById('remove-image'),
     analyzeImageBtn: document.getElementById('analyze-image-btn'),
-    
+
     // Parse demo
     urlInput: document.getElementById('url-input'),
     parseBtn: document.getElementById('parse-btn'),
-    
+
     // History
     historyList: document.getElementById('history-list'),
     clearHistoryBtn: document.getElementById('clear-history-btn'),
-    
+
     // Results
     resultsSection: document.getElementById('results-section'),
     resultsContent: document.getElementById('results-content'),
     closeResultsBtn: document.getElementById('close-results'),
-    
+
     // Loading
     loadingOverlay: document.getElementById('loading-overlay')
 };
@@ -48,41 +63,56 @@ const elements = {
 // === API Functions ===
 const api = {
     baseUrl: '',
-    
-    async analyzeText(text) {
+
+    async getAvailableModels() {
+        const response = await fetch(`${this.baseUrl}/available_models`);
+        return response.json();
+    },
+
+    async analyzeText(text, provider = null, model = null) {
+        const body = { text };
+        if (provider) body.provider = provider;
+        if (model) body.model = model;
+        
         const response = await fetch(`${this.baseUrl}/analyze_text`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text })
+            body: JSON.stringify(body)
         });
         return response.json();
     },
-    
-    async analyzeImage(file) {
+
+    async analyzeImage(file, provider = null, model = null) {
         const formData = new FormData();
         formData.append('file', file);
-        
+        if (provider) formData.append('provider', provider);
+        if (model) formData.append('model', model);
+
         const response = await fetch(`${this.baseUrl}/analyze_image`, {
             method: 'POST',
             body: formData
         });
         return response.json();
     },
-    
-    async parseDemo(url) {
+
+    async parseDemo(url, provider = null, model = null) {
+        const body = { url };
+        if (provider) body.provider = provider;
+        if (model) body.model = model;
+        
         const response = await fetch(`${this.baseUrl}/parse_demo`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url })
+            body: JSON.stringify(body)
         });
         return response.json();
     },
-    
+
     async getHistory() {
         const response = await fetch(`${this.baseUrl}/history`);
         return response.json();
     },
-    
+
     async clearHistory() {
         const response = await fetch(`${this.baseUrl}/history`, {
             method: 'DELETE'
@@ -274,19 +304,19 @@ const ui = {
             `;
             return;
         }
-        
+
         const icons = {
             text: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/>',
             image: '<rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
             parse: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>'
         };
-        
+
         const typeLabels = {
             text: 'Анализ текста',
             image: 'Анализ изображения',
             parse: 'Парсинг сайта'
         };
-        
+
         elements.historyList.innerHTML = items.map(item => {
             const date = new Date(item.timestamp);
             const timeStr = date.toLocaleString('ru-RU', {
@@ -295,7 +325,7 @@ const ui = {
                 hour: '2-digit',
                 minute: '2-digit'
             });
-            
+
             return `
                 <div class="history-item">
                     <div class="history-icon">
@@ -311,6 +341,96 @@ const ui = {
                 </div>
             `;
         }).join('');
+    },
+
+    async loadAIConfig() {
+        try {
+            const data = await api.getAvailableModels();
+            
+            // Сохраняем конфигурацию
+            state.aiConfig.provider = data.current_provider;
+            state.aiConfig.textModel = data.current_text_model;
+            state.aiConfig.visionModel = data.current_vision_model;
+            
+            // Сохраняем доступные модели
+            data.providers.forEach(provider => {
+                const models = provider.models.reduce((acc, model) => {
+                    if (!acc[model.type]) acc[model.type] = [];
+                    acc[model.type].push(model);
+                    return acc;
+                }, { text: [], vision: [] });
+                
+                state.aiConfig.availableModels[provider.id] = models;
+            });
+            
+            // Обновляем UI
+            elements.providerSelect.value = data.current_provider;
+            this.updateModelSelectors();
+            this.updateProviderStatus(data);
+            
+        } catch (error) {
+            console.error('Failed to load AI config:', error);
+            elements.providerStatus.innerHTML = `
+                <span class="dot inactive"></span>
+                <span>Ошибка загрузки конфигурации</span>
+            `;
+        }
+    },
+
+    updateModelSelectors() {
+        const provider = state.aiConfig.provider;
+        const models = state.aiConfig.availableModels[provider] || { text: [], vision: [] };
+        
+        // Обновляем селектор текстовых моделей
+        elements.modelSelect.innerHTML = '';
+        if (models.text.length === 0) {
+            elements.modelSelect.innerHTML = '<option value="">Нет доступных моделей</option>';
+        } else {
+            models.text.forEach(model => {
+                const option = document.createElement('option');
+                option.value = model.id;
+                option.textContent = model.name;
+                if (model.is_free) {
+                    option.textContent += ' (Бесплатно)';
+                }
+                if (model.id === state.aiConfig.textModel) {
+                    option.selected = true;
+                }
+                elements.modelSelect.appendChild(option);
+            });
+        }
+        
+        // Обновляем селектор vision моделей
+        elements.visionModelSelect.innerHTML = '';
+        if (models.vision.length === 0) {
+            elements.visionModelSelect.innerHTML = '<option value="">Нет доступных моделей</option>';
+        } else {
+            models.vision.forEach(model => {
+                const option = document.createElement('option');
+                option.value = model.id;
+                option.textContent = model.name;
+                if (model.is_free) {
+                    option.textContent += ' (Бесплатно)';
+                }
+                if (model.id === state.aiConfig.visionModel) {
+                    option.selected = true;
+                }
+                elements.visionModelSelect.appendChild(option);
+            });
+        }
+    },
+
+    updateProviderStatus(data) {
+        const provider = data.providers.find(p => p.id === data.current_provider);
+        if (provider) {
+            const statusClass = provider.configured ? '' : 'inactive';
+            const statusText = provider.configured ? 'Подключено' : 'Не подключено (нет API ключа)';
+            
+            elements.providerStatus.innerHTML = `
+                <span class="dot ${statusClass}"></span>
+                <span>${provider.name}: ${statusText}</span>
+            `;
+        }
     }
 };
 
@@ -323,21 +443,44 @@ const handlers = {
             ui.showTab(btn.dataset.tab);
         }
     },
-    
+
+    // AI Config
+    handleProviderChange(e) {
+        state.aiConfig.provider = e.target.value;
+        ui.updateModelSelectors();
+        
+        // Загружаем информацию о провайдере для статуса
+        api.getAvailableModels().then(data => {
+            ui.updateProviderStatus(data);
+        });
+    },
+
+    handleModelChange(e) {
+        state.aiConfig.textModel = e.target.value;
+    },
+
+    handleVisionModelChange(e) {
+        state.aiConfig.visionModel = e.target.value;
+    },
+
     // Text analysis
     async handleAnalyzeText() {
         const text = elements.competitorText.value.trim();
-        
+
         if (text.length < 10) {
             ui.showError('Введите текст минимум 10 символов для анализа');
             return;
         }
-        
+
         ui.showLoading();
-        
+
         try {
-            const result = await api.analyzeText(text);
-            
+            const result = await api.analyzeText(
+                text,
+                state.aiConfig.provider,
+                state.aiConfig.textModel
+            );
+
             if (result.success && result.analysis) {
                 ui.showResults(ui.renderTextAnalysis(result.analysis));
             } else {
@@ -410,12 +553,16 @@ const handlers = {
             ui.showError('Выберите изображение для анализа');
             return;
         }
-        
+
         ui.showLoading();
-        
+
         try {
-            const result = await api.analyzeImage(state.selectedImage);
-            
+            const result = await api.analyzeImage(
+                state.selectedImage,
+                state.aiConfig.provider,
+                state.aiConfig.visionModel
+            );
+
             if (result.success && result.analysis) {
                 ui.showResults(ui.renderImageAnalysis(result.analysis));
             } else {
@@ -432,22 +579,26 @@ const handlers = {
     // Parse demo
     async handleParse() {
         let url = elements.urlInput.value.trim();
-        
+
         if (!url) {
             ui.showError('Введите URL сайта для парсинга');
             return;
         }
-        
+
         // Add protocol if missing
         if (!url.startsWith('http://') && !url.startsWith('https://')) {
             url = 'https://' + url;
         }
-        
+
         ui.showLoading();
-        
+
         try {
-            const result = await api.parseDemo(url);
-            
+            const result = await api.parseDemo(
+                url,
+                state.aiConfig.provider,
+                state.aiConfig.visionModel
+            );
+
             if (result.success && result.data) {
                 ui.showResults(ui.renderParsedContent(result.data));
             } else {
@@ -487,10 +638,15 @@ function init() {
     elements.navButtons.forEach(btn => {
         btn.addEventListener('click', handlers.handleNavClick.bind(handlers));
     });
-    
+
+    // AI Config
+    elements.providerSelect.addEventListener('change', handlers.handleProviderChange.bind(handlers));
+    elements.modelSelect.addEventListener('change', handlers.handleModelChange.bind(handlers));
+    elements.visionModelSelect.addEventListener('change', handlers.handleVisionModelChange.bind(handlers));
+
     // Text analysis
     elements.analyzeTextBtn.addEventListener('click', handlers.handleAnalyzeText.bind(handlers));
-    
+
     // Image upload
     elements.uploadZone.addEventListener('click', handlers.handleUploadClick.bind(handlers));
     elements.imageInput.addEventListener('change', handlers.handleImageSelect.bind(handlers));
@@ -499,19 +655,22 @@ function init() {
     elements.uploadZone.addEventListener('drop', handlers.handleDrop.bind(handlers));
     elements.removeImageBtn.addEventListener('click', handlers.handleRemoveImage.bind(handlers));
     elements.analyzeImageBtn.addEventListener('click', handlers.handleAnalyzeImage.bind(handlers));
-    
+
     // Parse demo
     elements.parseBtn.addEventListener('click', handlers.handleParse.bind(handlers));
     elements.urlInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') handlers.handleParse.call(handlers);
     });
-    
+
     // History
     elements.clearHistoryBtn.addEventListener('click', handlers.handleClearHistory.bind(handlers));
-    
+
     // Results
     elements.closeResultsBtn.addEventListener('click', handlers.handleCloseResults.bind(handlers));
-    
+
+    // Load AI config
+    ui.loadAIConfig();
+
     // Show default tab
     ui.showTab('text');
 }

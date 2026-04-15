@@ -43,6 +43,11 @@ pip install -r requirements.txt
 OPENAI_API_KEY=your_openai_api_key_here
 OPENAI_MODEL=gpt-4o-mini
 OPENAI_VISION_MODEL=gpt-4o-mini
+
+OpenRo_API_KEY=your_OpenRo_api_key_here
+
+OpenRouter_MODEL=deepseek-r1:free
+OpenRouter_VISION_MODEL=google/gemma-4-31b-it:free
 ```
 
 ### 3. Запуск приложения

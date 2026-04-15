@@ -5,7 +5,8 @@
 import base64
 import time
 import logging
-from fastapi import FastAPI, UploadFile, File, HTTPException, Request
+from typing import Optional
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
@@ -19,9 +20,13 @@ from backend.models.schemas import (
     ParseDemoRequest,
     ParseDemoResponse,
     ParsedContent,
-    HistoryResponse
+    HistoryResponse,
+    AvailableModelsResponse,
+    ProviderInfo,
+    ModelInfo
 )
 from backend.services.openai_service import openai_service
+from backend.services.openrouter_service import openrouter_service
 from backend.services.parser_service import parser_service
 from backend.services.history_service import history_service
 
@@ -76,6 +81,73 @@ async def log_requests(request: Request, call_next):
     return response
 
 
+# === Helper функции ===
+
+def get_ai_services(provider: Optional[str] = None, model: Optional[str] = None):
+    """
+    Получить AI сервисы на основе выбранного провайдера
+    Возвращает (text_service, vision_service)
+    """
+    active_provider = provider or settings.ai_provider
+    
+    if active_provider == "openrouter":
+        logger.debug(f"Используем OpenRouter провайдер")
+        return openrouter_service, openrouter_service
+    else:
+        logger.debug(f"Используем ProxyAPI провайдер")
+        return openai_service, openai_service
+
+
+@app.get("/available_models", response_model=AvailableModelsResponse)
+async def get_available_models():
+    """
+    Получить список доступных AI моделей и провайдеров
+    """
+    logger.info("📋 API: Получение списка доступных моделей")
+    
+    # ProxyAPI модели
+    proxyapi_models_list = [
+        ModelInfo(id=m, name=m.upper(), type="text", provider="proxyapi", is_free=False)
+        for m in settings.proxyapi_models["text"]
+    ] + [
+        ModelInfo(id=m, name=m.upper(), type="vision", provider="proxyapi", is_free=False)
+        for m in settings.proxyapi_models["vision"]
+    ]
+    
+    # OpenRouter бесплатные модели
+    openrouter_models_list = [
+        ModelInfo(id=m, name=m.replace(":free", "").replace("/", "/"), type="text", provider="openrouter", is_free=True)
+        for m in settings.openrouter_free_models["text"]
+    ] + [
+        ModelInfo(id=m, name=m.replace(":free", "").replace("/", "/"), type="vision", provider="openrouter", is_free=True)
+        for m in settings.openrouter_free_models["vision"]
+    ]
+    
+    providers = [
+        ProviderInfo(
+            id="proxyapi",
+            name="ProxyAPI (Россия)",
+            configured=bool(settings.proxy_api_key),
+            models=proxyapi_models_list
+        ),
+        ProviderInfo(
+            id="openrouter",
+            name="OpenRouter (Бесплатные модели)",
+            configured=bool(settings.openrouter_api_key),
+            models=openrouter_models_list
+        )
+    ]
+    
+    logger.info(f"  Найдено провайдеров: {len(providers)}")
+    
+    return AvailableModelsResponse(
+        providers=providers,
+        current_provider=settings.ai_provider,
+        current_text_model=settings.openrouter_model if settings.ai_provider == "openrouter" else settings.openai_model,
+        current_vision_model=settings.openrouter_vision_model if settings.ai_provider == "openrouter" else settings.openai_vision_model
+    )
+
+
 # === События жизненного цикла ===
 
 @app.on_event("startup")
@@ -119,15 +191,20 @@ async def analyze_text(request: TextAnalysisRequest):
     logger.info("📝 API: АНАЛИЗ ТЕКСТА")
     logger.info(f"  Длина текста: {len(request.text)} символов")
     logger.info(f"  Превью: {request.text[:80]}...")
-    
+    logger.info(f"  Провайдер: {request.provider or 'default'}")
+    logger.info(f"  Модель: {request.model or 'default'}")
+
     try:
         start_time = time.time()
         
-        analysis = await openai_service.analyze_text(request.text)
-        
+        # Выбираем сервис
+        text_service, _ = get_ai_services(request.provider, request.model)
+
+        analysis = await text_service.analyze_text(request.text, model=request.model)
+
         elapsed = time.time() - start_time
         logger.info(f"  ✓ Анализ завершён за {elapsed:.2f} сек")
-        
+
         # Сохраняем в историю
         logger.info("  💾 Сохранение в историю...")
         history_service.add_entry(
@@ -135,10 +212,10 @@ async def analyze_text(request: TextAnalysisRequest):
             request_summary=request.text[:100] + "..." if len(request.text) > 100 else request.text,
             response_summary=analysis.summary
         )
-        
+
         logger.info("  ✅ УСПЕХ: Анализ текста завершён")
         logger.info("=" * 50)
-        
+
         return TextAnalysisResponse(
             success=True,
             analysis=analysis
@@ -153,7 +230,11 @@ async def analyze_text(request: TextAnalysisRequest):
 
 
 @app.post("/analyze_image", response_model=ImageAnalysisResponse)
-async def analyze_image(file: UploadFile = File(...)):
+async def analyze_image(
+    file: UploadFile = File(...), 
+    provider: Optional[str] = Form(None), 
+    model: Optional[str] = Form(None)
+):
     """
     Анализ изображения конкурента
     """
@@ -161,7 +242,9 @@ async def analyze_image(file: UploadFile = File(...)):
     logger.info("🖼️ API: АНАЛИЗ ИЗОБРАЖЕНИЯ")
     logger.info(f"  Имя файла: {file.filename}")
     logger.info(f"  Тип: {file.content_type}")
-    
+    logger.info(f"  Провайдер: {provider or 'default'}")
+    logger.info(f"  Модель: {model or 'default'}")
+
     # Проверяем тип файла
     allowed_types = ["image/jpeg", "image/png", "image/gif", "image/webp"]
     if file.content_type not in allowed_types:
@@ -171,29 +254,33 @@ async def analyze_image(file: UploadFile = File(...)):
             status_code=400,
             detail=f"Неподдерживаемый тип файла. Разрешены: {', '.join(allowed_types)}"
         )
-    
+
     try:
         start_time = time.time()
-        
+
         # Читаем и кодируем изображение
         logger.info("  📥 Чтение файла...")
         content = await file.read()
         file_size_kb = len(content) / 1024
         logger.info(f"  Размер файла: {file_size_kb:.1f} KB")
-        
+
         image_base64 = base64.b64encode(content).decode('utf-8')
         logger.info(f"  Base64 размер: {len(image_base64)} символов")
-        
+
+        # Выбираем сервис
+        _, vision_service = get_ai_services(provider, model)
+
         # Анализируем
         logger.info("  🔍 Отправка на анализ...")
-        analysis = await openai_service.analyze_image(
+        analysis = await vision_service.analyze_image(
             image_base64=image_base64,
-            mime_type=file.content_type
+            mime_type=file.content_type,
+            model=model
         )
-        
+
         elapsed = time.time() - start_time
         logger.info(f"  ✓ Анализ завершён за {elapsed:.2f} сек")
-        
+
         # Сохраняем в историю
         logger.info("  💾 Сохранение в историю...")
         history_service.add_entry(
@@ -201,10 +288,10 @@ async def analyze_image(file: UploadFile = File(...)):
             request_summary=f"Изображение: {file.filename}",
             response_summary=analysis.description[:200] if analysis.description else "Анализ изображения"
         )
-        
+
         logger.info("  ✅ УСПЕХ: Анализ изображения завершён")
         logger.info("=" * 50)
-        
+
         return ImageAnalysisResponse(
             success=True,
             analysis=analysis
@@ -226,17 +313,19 @@ async def parse_demo(request: ParseDemoRequest):
     logger.info("=" * 50)
     logger.info("🌐 API: ПАРСИНГ САЙТА")
     logger.info(f"  URL: {request.url}")
-    
+    logger.info(f"  Провайдер: {request.provider or 'default'}")
+    logger.info(f"  Модель: {request.model or 'default'}")
+
     try:
         total_start = time.time()
-        
+
         # Открываем страницу в Chrome и делаем скриншот
         logger.info("  🔍 Запуск парсинга...")
         parse_start = time.time()
         title, h1, first_paragraph, screenshot_bytes, error = await parser_service.parse_url(request.url)
         parse_elapsed = time.time() - parse_start
         logger.info(f"  ✓ Парсинг завершён за {parse_elapsed:.2f} сек")
-        
+
         if error:
             logger.error(f"  ❌ Ошибка парсинга: {error}")
             logger.info("=" * 50)
@@ -244,37 +333,42 @@ async def parse_demo(request: ParseDemoRequest):
                 success=False,
                 error=error
             )
-        
+
         logger.info(f"  📌 Title: {title[:50] if title else 'N/A'}...")
         logger.info(f"  📌 H1: {h1[:50] if h1 else 'N/A'}...")
         logger.info(f"  📌 Screenshot: {len(screenshot_bytes) / 1024:.1f} KB" if screenshot_bytes else "  📌 Screenshot: N/A")
-        
+
         # Конвертируем скриншот в base64
         screenshot_base64 = parser_service.screenshot_to_base64(screenshot_bytes) if screenshot_bytes else None
-        
+
+        # Выбираем сервис
+        _, vision_service = get_ai_services(request.provider, request.model)
+
         # Анализируем сайт через Vision API (скриншот + контекст)
         logger.info("  🤖 Запуск AI анализа...")
         ai_start = time.time()
-        
+
         if screenshot_base64:
-            analysis = await openai_service.analyze_website_screenshot(
+            analysis = await vision_service.analyze_website_screenshot(
                 screenshot_base64=screenshot_base64,
                 url=request.url,
                 title=title,
                 h1=h1,
-                first_paragraph=first_paragraph
+                first_paragraph=first_paragraph,
+                model=request.model
             )
         else:
             logger.warning("  ⚠ Скриншот недоступен, fallback на текстовый анализ")
-            analysis = await openai_service.analyze_parsed_content(
+            analysis = await vision_service.analyze_parsed_content(
                 title=title,
                 h1=h1,
-                paragraph=first_paragraph
+                paragraph=first_paragraph,
+                model=request.model
             )
-        
+
         ai_elapsed = time.time() - ai_start
         logger.info(f"  ✓ AI анализ завершён за {ai_elapsed:.2f} сек")
-        
+
         parsed_content = ParsedContent(
             url=request.url,
             title=title,
@@ -282,7 +376,7 @@ async def parse_demo(request: ParseDemoRequest):
             first_paragraph=first_paragraph,
             analysis=analysis
         )
-        
+
         # Сохраняем в историю
         logger.info("  💾 Сохранение в историю...")
         history_service.add_entry(
@@ -290,13 +384,13 @@ async def parse_demo(request: ParseDemoRequest):
             request_summary=f"URL: {request.url}",
             response_summary=analysis.summary[:100] if analysis.summary else f"Title: {title or 'N/A'}"
         )
-        
+
         total_elapsed = time.time() - total_start
         logger.info(f"  ✅ УСПЕХ: Парсинг и анализ завершён за {total_elapsed:.2f} сек")
         logger.info(f"    - Парсинг: {parse_elapsed:.2f} сек")
         logger.info(f"    - AI анализ: {ai_elapsed:.2f} сек")
         logger.info("=" * 50)
-        
+
         return ParseDemoResponse(
             success=True,
             data=parsed_content

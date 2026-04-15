@@ -836,3 +836,129 @@ input[type="text"]::placeholder {
     flex-shrink: 0;
 }
 
+/* === AI Provider & Model Selector === */
+.ai-config {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    padding: 20px;
+    margin-bottom: 24px;
+}
+
+.ai-config-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.ai-config-header svg {
+    color: var(--accent-primary);
+    flex-shrink: 0;
+}
+
+.ai-config-header h3 {
+    font-size: 1.1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.ai-config-form {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.ai-field {
+    flex: 1;
+    min-width: 200px;
+}
+
+.ai-field label {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+    font-weight: 500;
+}
+
+.ai-select {
+    width: 100%;
+    padding: 12px 16px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    color: var(--text-primary);
+    font-family: var(--font-primary);
+    font-size: 0.95rem;
+    transition: var(--transition-fast);
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a3b8' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 12px center;
+    padding-right: 36px;
+}
+
+.ai-select:hover {
+    border-color: var(--accent-primary);
+}
+
+.ai-select:focus {
+    outline: none;
+    border-color: var(--accent-primary);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+}
+
+.ai-select option {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    padding: 8px;
+}
+
+.ai-select option:disabled {
+    color: var(--text-muted);
+}
+
+.model-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    background: var(--accent-glow);
+    color: var(--accent-secondary);
+    border-radius: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    margin-left: 8px;
+}
+
+.model-badge.free {
+    background: rgba(16, 185, 129, 0.2);
+    color: var(--success);
+}
+
+.provider-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: var(--bg-input);
+    border-radius: var(--radius-sm);
+    font-size: 0.85rem;
+    margin-top: 12px;
+}
+
+.provider-status .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--success);
+}
+
+.provider-status .dot.inactive {
+    background: var(--error);
+}
+
+.provider-status span {
+    color: var(--text-secondary);
+}
+
